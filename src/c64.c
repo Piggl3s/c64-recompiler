@@ -156,7 +156,7 @@ int c64_run_frame(int16_t *audio, int max_samples) {
     frame_ready = 0;
     while (!frame_ready) {
         if (cyc >= ev_cyc) { run_events(); continue; }
-        if ((pc == trap_load_addr || pc == trap_save_addr) && pc && trap_check()) continue;
+        if (trap_page[pc >> 8] && trap_check()) continue;
         LOG();
         if (use_blocks && blk_try()) continue;
         if (trace_hook) trace_hook(pc);
@@ -179,6 +179,7 @@ void c64_reset(void) {
     cia_reset(&cia1); cia_reset(&cia2);
     vic_reset(); sid_reset();
     trap_load_addr = trap_save_addr = 0; loads_done = 0;
+    iec_arm();
     type_len = type_pos = 0;
     nmi_prev = nmi_line = restore_pending = 0;
     frame_start = cyc; next_line_cyc = cyc;

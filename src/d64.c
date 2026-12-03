@@ -15,6 +15,14 @@ typedef struct { char name[17]; uint16_t load; const uint8_t *data; size_t len; 
 static MemFile mfiles[64];
 static int nmfiles, tape_pos;
 
+/* Files the game saves (SAVE, or OPEN ... ,W on the serial bus) go here, over
+   the top of the disk image, which is never changed. A runner can keep them
+   in a file next to the game (d64_save_path), so high scores survive. */
+#define MAX_SAVED 8
+static struct { char name[17]; int used, deleted; size_t len; uint8_t data[65536 + 2]; } saved[MAX_SAVED];
+static char save_path[1024];
+static void saved_write_file(void);
+
 static void copy_name(char *d, const char *s, size_t cap) { size_t i = 0; for (; i + 1 < cap && s[i]; i++) d[i] = s[i]; d[i] = 0; }
 static int spt(int t) { return t <= 17 ? 21 : t <= 24 ? 19 : t <= 30 ? 18 : 17; }
 static const uint8_t *sector(int t, int s) {
@@ -31,7 +39,7 @@ int d64_add(const uint8_t *img, size_t len) {
     disks[ndisks].img = img; disks[ndisks].len = len; disks[ndisks].tracks = tracks;
     return ndisks++;
 }
-void d64_eject_all(void) { ndisks = 0; cur = 0; prg_mode = 0; nmfiles = 0; tape_pos = 0; }
+void d64_eject_all(void) { ndisks = 0; cur = 0; prg_mode = 0; nmfiles = 0; tape_pos = 0; for (int i = 0; i < MAX_SAVED; i++) saved[i].used = 0; }
 int d64_count(void) { return ndisks; }
 int d64_current(void) { return cur; }
 void d64_select(int n) { if (n >= 0 && n < ndisks) cur = n; }
@@ -123,10 +131,10 @@ static size_t read_chain(int t, int s, uint8_t *out, size_t cap) {
     }
     return n;
 }
-struct find_ctx { const char *pat; const uint8_t *found; };
+struct find_ctx { const char *pat; const uint8_t *found; int any; };
 static int find_fn(const uint8_t *e, void *c) {
     struct find_ctx *f = (struct find_ctx *)c;
-    if ((e[2] & 7) != 2) return 0;                          /* program files */
+    if ((e[2] & 7) != 2 && !(f->any && (e[2] & 7))) return 0;   /* program files (or any, for OPEN) */
     char n[17]; entry_name(e, n);
     if (name_match(f->pat, n)) { f->found = e; return 1; }
     return 0;
@@ -141,17 +149,38 @@ static int mem_load(int i, uint8_t *out, size_t cap, size_t *len) {
     tape_pos = i + 1;
     return 1;
 }
-int d64_file(const char *pattern, uint8_t *out, size_t cap, size_t *len) {
+static int has_wild(const char *p) { for (; *p; p++) if (*p == '*' || *p == '?') return 1; return 0; }
+static int saved_find(const char *pattern) {
+    for (int i = 0; i < MAX_SAVED; i++) if (saved[i].used && name_match(pattern, saved[i].name)) return i;
+    return -1;
+}
+static int saved_load(int i, uint8_t *out, size_t cap, size_t *len) {
+    if (saved[i].deleted) return 0;
+    size_t n = saved[i].len < cap ? saved[i].len : cap;
+    memcpy(out, saved[i].data, n); *len = n;
+    return 1;
+}
+static int file_lookup(const char *pattern, uint8_t *out, size_t cap, size_t *len, int any);
+int d64_file(const char *pattern, uint8_t *out, size_t cap, size_t *len) { return file_lookup(pattern, out, cap, len, 0); }
+static int disk_lookup(const char *pattern, uint8_t *out, size_t cap, size_t *len, int any) {
     if (prg_mode) {
         if (!nmfiles) return 0;
         if (!*pattern) return mem_load(tape_pos < nmfiles ? tape_pos : 0, out, cap, len);   /* tape: the next file */
         for (int i = 0; i < nmfiles; i++) if (name_match(pattern, mfiles[i].name)) return mem_load(i, out, cap, len);
         return 0;
     }
-    struct find_ctx f = {pattern, 0};
+    struct find_ctx f = {pattern, 0, any};
     if (!dir_walk(find_fn, &f)) return 0;
     *len = read_chain(f.found[3], f.found[4], out, cap);
     return 1;
+}
+/* an exact name finds a saved copy first (or nothing, if it was scratched);
+   a pattern such as "*" means the disk's own files first */
+static int file_lookup(const char *pattern, uint8_t *out, size_t cap, size_t *len, int any) {
+    int si = saved_find(pattern);
+    if (si >= 0 && !has_wild(pattern)) return saved_load(si, out, cap, len);
+    if (disk_lookup(pattern, out, cap, len, any)) return 1;
+    return si >= 0 ? saved_load(si, out, cap, len) : 0;
 }
 struct first_ctx { char *name; size_t cap; uint16_t *la; int ok; };
 static int first_fn(const uint8_t *e, void *c) {
@@ -236,19 +265,36 @@ void traps_arm(void) {
     uint16_t l = (uint16_t)(ram[0x330] | (ram[0x331] << 8)), s = (uint16_t)(ram[0x332] | (ram[0x333] << 8));
     trap_load_addr = l >= 0xA000 ? l : 0;
     trap_save_addr = s >= 0xA000 ? s : 0;
+    if (trap_load_addr) trap_page[trap_load_addr >> 8] = 1;
+    if (trap_save_addr) trap_page[trap_save_addr >> 8] = 1;
 }
 
 static uint8_t file_buf[65536 + 2];
+static int iec_trap(void);
+static void saved_store(const char *raw, const uint8_t *data, size_t len);
 int trap_check(void) {
     /* only while the KERNAL ROM is what the CPU sees there */
     if (rd_page[pc >> 8] != (uint8_t *)rom_kernal + ((pc >> 8) - 0xE0) * 256 || pc < 0xE000) return 0;
+    if (pc != trap_load_addr && pc != trap_save_addr) return iec_trap();
     uint8_t device = ram[0xBA];
     if (device < 8 && !(prg_mode && device == 1)) return 0;   /* tape loads are served from a .t64 or .prg */
-    if (pc == trap_save_addr) {   /* pretend it worked; nothing is written back to the disk image */
+    if (pc == trap_save_addr) {   /* kept as a saved file (the disk image itself is not changed) */
+        char name[64]; int nl = ram[0xB7], k = 0;
+        uint16_t fn = (uint16_t)(ram[0xBB] | (ram[0xBC] << 8));
+        for (int i = 0; i < nl && k < 63; i++) name[k++] = (char)RD((uint16_t)(fn + i));
+        name[k] = 0;
+        uint16_t st = (uint16_t)(ram[0xC1] | (ram[0xC2] << 8)), en = (uint16_t)(ram[0xAE] | (ram[0xAF] << 8));   /* set up by SAVE ($FFD8) */
+        static uint8_t buf[65536 + 2];
+        size_t n = 2;
+        buf[0] = (uint8_t)st; buf[1] = (uint8_t)(st >> 8);
+        for (uint16_t a = st; a != en && n < sizeof buf; a++) buf[n++] = RD(a);
+        saved_store(name, buf, n);
         fC = 0; rA = 0; ram[0x90] = 0;
+        cyc += 2000;
         uint16_t lo = PULL(); pc = (uint16_t)((lo | (PULL() << 8)) + 1);
         return 1;
     }
+
     if (pc != trap_load_addr || (!ndisks && !prg_mode)) return 0;
     char name[64]; int nl = ram[0xB7];
     uint16_t fn = (uint16_t)(ram[0xBB] | (ram[0xBC] << 8));
@@ -280,4 +326,220 @@ int trap_check(void) {
     cyc += 2000;                                              /* a moment, not 30 seconds */
     uint16_t lo = PULL(); pc = (uint16_t)((lo | (PULL() << 8)) + 1);
     return 1;
+}
+
+/* ---- The serial bus: a virtual 1541 as device 8 ----
+   Games that skip LOAD and talk to the drive through the KERNAL's own bus
+   routines (LISTEN, SECOND, CIOUT, UNLSN, TALK, TKSA, ACPTR, UNTLK), as
+   OPEN/CHKIN/CHRIN do, for high-score tables and the like, are answered here,
+   one call at a time. Other devices are "not present". Programs that send
+   their own code to the drive (M-W/M-E fast loaders) still need a real 1541. */
+uint8_t trap_page[256];
+static uint16_t iec_addr[8];
+enum { I_LISTEN, I_TALK, I_SECOND, I_TKSA, I_CIOUT, I_UNTLK, I_UNLSN, I_ACPTR };
+static const uint16_t iec_vec[8] = {0xFFB1, 0xFFB4, 0xFF93, 0xFF96, 0xFFA8, 0xFFAB, 0xFFAE, 0xFFA5};
+
+#define DATA_SLOTS 4
+static uint8_t slot_buf[DATA_SLOTS][65536 + 2];
+static int slot_owner[DATA_SLOTS];
+static struct { int open, write, slot; size_t len, pos; char name[24]; } chn[16];
+static int listener, talker, lch, tch, naming;
+static char namebuf[48]; static int namelen;
+static char cmdbuf[48]; static int cmdlen;
+static char status[48] = "73,CBM DOS V2.6 1541,00,00\r"; static size_t status_pos;
+
+static void set_status(const char *s) { copy_name(status, s, sizeof status); status_pos = 0; }
+static int drive_present(void) { return ndisks > 0; }
+
+void iec_arm(void) {
+    memset(trap_page, 0, sizeof trap_page);
+    for (int i = 0; i < 8; i++) {
+        const uint8_t *j = rom_kernal + (iec_vec[i] - 0xE000);
+        iec_addr[i] = j[0] == 0x4C ? (uint16_t)(j[1] | (j[2] << 8)) : 0;
+        if (iec_addr[i] >= 0xE000) trap_page[iec_addr[i] >> 8] = 1; else iec_addr[i] = 0;
+    }
+    if (trap_load_addr) trap_page[trap_load_addr >> 8] = 1;
+    if (trap_save_addr) trap_page[trap_save_addr >> 8] = 1;
+    listener = talker = 0; naming = 0; namelen = cmdlen = 0; iec_drive_code = 0;
+    for (int i = 0; i < 16; i++) chn[i].open = 0;
+    for (int i = 0; i < DATA_SLOTS; i++) slot_owner[i] = -1;
+    set_status("73,CBM DOS V2.6 1541,00,00\r");
+}
+
+/* "@0:NAME,S,W" -> name, and whether it is opened for writing */
+static void parse_name(const char *raw, char *name, size_t cap, int *write) {
+    const char *p = raw;
+    if (*p == '@') p++;
+    const char *colon = strchr(p, ':');
+    if (colon && colon - p <= 2) p = colon + 1;
+    size_t k = 0;
+    while (*p && *p != ',' && *p != '\r' && k + 1 < cap) name[k++] = *p++;
+    name[k] = 0;
+    *write = 0;
+    while (*p == ',') {
+        p++;
+        if (*p == 'W') *write = 1;
+        while (*p && *p != ',') p++;
+    }
+}
+static void saved_store(const char *raw, const uint8_t *data, size_t len) {
+    char name[24]; int w;
+    parse_name(raw, name, 17, &w);
+    if (!name[0]) return;
+    int i = -1;
+    for (int k = 0; k < MAX_SAVED; k++) if (saved[k].used && !strcmp(saved[k].name, name)) { i = k; break; }
+    for (int k = 0; i < 0 && k < MAX_SAVED; k++) if (!saved[k].used) i = k;
+    if (i < 0) i = 0;                       /* full: reuse the first */
+    copy_name(saved[i].name, name, sizeof saved[i].name);
+    if (len > sizeof saved[i].data) len = sizeof saved[i].data;
+    memcpy(saved[i].data, data, len); saved[i].len = len;
+    saved[i].used = 1; saved[i].deleted = 0;
+    saved_write_file();
+}
+static void scratch(const char *pat) {
+    int any = 0;
+    uint8_t tmp[4]; size_t l;
+    for (int k = 0; k < MAX_SAVED; k++) if (saved[k].used && !saved[k].deleted && name_match(pat, saved[k].name)) { saved[k].deleted = 1; any = 1; }
+    if (!has_wild(pat) && disk_lookup(pat, tmp, sizeof tmp, &l, 1) && saved_find(pat) < 0) {
+        for (int k = 0; k < MAX_SAVED; k++) if (!saved[k].used) {   /* hide the disk's copy */
+            copy_name(saved[k].name, pat, sizeof saved[k].name); saved[k].used = 1; saved[k].deleted = 1; saved[k].len = 0; any = 1; break;
+        }
+    }
+    char m[48]; snprintf(m, sizeof m, "01, FILES SCRATCHED,%02d,00\r", any); set_status(m);
+    if (any) saved_write_file();
+}
+int iec_drive_code;   /* set when a game sends its own code to the drive (M-E/B-E), which needs a real 1541 */
+static void dos_command(const char *c) {
+    if ((c[0] == 'M' || c[0] == 'B') && c[1] == '-' && c[2] == 'E' && !iec_drive_code) iec_drive_code = 1;   /* run code in the drive */
+#ifdef DBG_IEC
+    fprintf(stderr, "DOS command: %c%c%c (%d bytes)\n", c[0], c[1] ? c[1] : ' ', c[1] && c[2] ? c[2] : ' ', (int)strlen(c));
+#endif
+    switch (c[0]) {
+    case 'S': { const char *colon = strchr(c, ':'); char pat[24]; int w;
+                parse_name(colon ? colon + 1 : c + 1, pat, 17, &w); scratch(pat); break; }
+    case 'U': if (c[1] == 'J' || c[1] == ':' || c[1] == '9') { set_status("73,CBM DOS V2.6 1541,00,00\r"); break; } /* fall through */
+    default: set_status("00, OK,00,00\r"); break;
+    }
+}
+static void ch_close(int n) {
+    if (!chn[n].open) return;
+    if (chn[n].write && chn[n].slot >= 0) saved_store(chn[n].name, slot_buf[chn[n].slot], chn[n].len);
+    if (chn[n].slot >= 0) slot_owner[chn[n].slot] = -1;
+    chn[n].open = 0; chn[n].slot = -1;
+}
+static void ch_open(int n, const char *raw) {
+#ifdef DBG_IEC
+    fprintf(stderr, "OPEN channel %d: \"%s\"\n", n, raw);
+#endif
+    if (n == 15) { dos_command(raw); return; }
+    ch_close(n);
+    int slot = -1;
+    for (int i = 0; i < DATA_SLOTS; i++) if (slot_owner[i] < 0) { slot = i; break; }
+    if (slot < 0) { set_status("70,NO CHANNEL,00,00\r"); return; }
+    char name[24]; int write;
+    parse_name(raw, name, 17, &write);
+    if (n == 1) write = 1;                  /* secondary address 1 is SAVE */
+    chn[n].open = 1; chn[n].write = write; chn[n].slot = slot; chn[n].len = chn[n].pos = 0;
+    copy_name(chn[n].name, raw, sizeof chn[n].name);
+    slot_owner[slot] = n;
+    set_status("00, OK,00,00\r");
+    if (write) return;
+    int ok;
+    if (!strcmp(name, "$")) { chn[n].len = make_dir_listing(slot_buf[slot], sizeof slot_buf[slot], 0x0401); ok = 1; }
+    else ok = file_lookup(name[0] ? name : "*", slot_buf[slot], sizeof slot_buf[slot], &chn[n].len, 1);
+    if (!ok) { chn[n].len = 0; set_status("62, FILE NOT FOUND,00,00\r"); }
+}
+
+static void kernal_return(void) {
+    fC = 0; fI = 0;                          /* the KERNAL's bus routines end with CLI */
+    cyc += 200;
+    uint16_t lo = PULL(); pc = (uint16_t)((lo | (PULL() << 8)) + 1);
+}
+static int iec_trap(void) {
+    int which = -1;
+    for (int i = 0; i < 8; i++) if (iec_addr[i] && pc == iec_addr[i]) { which = i; break; }
+    if (which < 0) return 0;
+    switch (which) {
+    case I_LISTEN: case I_TALK: {
+        int dev = rA & 0x1F;
+        if (which == I_LISTEN) { listener = dev; naming = 0; lch = 0; } else talker = dev;
+        if (dev != 8 || !drive_present()) ram[0x90] |= 0x80;   /* device not present */
+        break;
+    }
+    case I_SECOND:
+        if (listener == 8 && drive_present()) {
+            int c = rA & 0xF0; lch = rA & 0x0F;
+            naming = 0;
+            if (c == 0xF0) { naming = 1; namelen = 0; }
+            else if (c == 0xE0) ch_close(lch);
+        }
+        break;
+    case I_CIOUT:
+        if (listener == 8 && drive_present()) {
+            if (naming) { if (namelen + 1 < (int)sizeof namebuf) namebuf[namelen++] = (char)rA; }
+            else if (lch == 15) { if (cmdlen + 1 < (int)sizeof cmdbuf) cmdbuf[cmdlen++] = (char)rA; }
+            else if (chn[lch].open && chn[lch].write && chn[lch].len < sizeof slot_buf[0]) slot_buf[chn[lch].slot][chn[lch].len++] = rA;
+        }
+        break;
+    case I_UNLSN:
+        if (listener == 8 && drive_present()) {
+            if (naming) { namebuf[namelen] = 0; ch_open(lch, namebuf); naming = 0; }
+            else if (lch == 15 && cmdlen) { cmdbuf[cmdlen] = 0; dos_command(cmdbuf); }
+            cmdlen = 0;
+        }
+        listener = 0;
+        break;
+    case I_TKSA: tch = rA & 0x0F; break;
+    case I_UNTLK: talker = 0; break;
+    case I_ACPTR:
+        if (talker != 8 || !drive_present()) { ram[0x90] |= 0x02; rA = 0; break; }
+        if (tch == 15) {
+            size_t sl = strlen(status);
+            rA = (uint8_t)status[status_pos++];
+            if (status_pos >= sl) { ram[0x90] |= 0x40; set_status("00, OK,00,00\r"); }
+        } else if (chn[tch].open && !chn[tch].write && chn[tch].pos < chn[tch].len) {
+            rA = slot_buf[chn[tch].slot][chn[tch].pos++];
+            if (chn[tch].pos >= chn[tch].len) ram[0x90] |= 0x40;   /* last byte: end of file */
+        } else { rA = 0x0D; ram[0x90] |= 0x42; }
+        break;
+    }
+    kernal_return();
+    return 1;
+}
+
+/* <game>.sav: the saved files, so they last from one play to the next */
+static const char SAVE_MAGIC[8] = {'C', '6', '4', 'R', 'S', 'A', 'V', '1'};
+void d64_save_path(const char *path) {
+    copy_name(save_path, path ? path : "", sizeof save_path);
+    if (!save_path[0]) return;
+    FILE *f = fopen(save_path, "rb");
+    if (!f) return;
+    char m[8];
+    if (fread(m, 1, 8, f) == 8 && !memcmp(m, SAVE_MAGIC, 8)) {
+        for (int i = 0; i < MAX_SAVED; i++) {
+            uint8_t h[24];
+            if (fread(h, 1, 24, f) != 24) break;
+            size_t len = (size_t)(h[20] | (h[21] << 8) | (h[22] << 16));
+            if (len > sizeof saved[i].data || fread(saved[i].data, 1, len, f) != len) break;
+            memcpy(saved[i].name, h, 16); saved[i].name[16] = 0;
+            saved[i].deleted = h[16]; saved[i].len = len; saved[i].used = 1;
+        }
+    }
+    fclose(f);
+}
+static void saved_write_file(void) {
+    if (!save_path[0]) return;
+    FILE *f = fopen(save_path, "wb");
+    if (!f) return;
+    fwrite(SAVE_MAGIC, 1, 8, f);
+    for (int i = 0; i < MAX_SAVED; i++) {
+        if (!saved[i].used) continue;
+        uint8_t h[24] = {0};
+        memcpy(h, saved[i].name, strlen(saved[i].name));
+        h[16] = (uint8_t)saved[i].deleted;
+        h[20] = (uint8_t)saved[i].len; h[21] = (uint8_t)(saved[i].len >> 8); h[22] = (uint8_t)(saved[i].len >> 16);
+        fwrite(h, 1, 24, f);
+        fwrite(saved[i].data, 1, saved[i].len, f);
+    }
+    fclose(f);
 }

@@ -228,7 +228,7 @@ static void swap_port(void) {
     char t[40]; snprintf(t, sizeof t, "JOYSTICK IN PORT %d", port);
     osd(t); update_title(0);
 }
-static char cfg_path[1024];
+static char cfg_path[1024], sav_path[1024];
 static void cycle_view(void) { screen_cycle(cfg_path); osd(view_names[view_mode]); }
 void pad_host_disk(void) { swap_media(); }
 void pad_host_view(void) { cycle_view(); }
@@ -240,6 +240,7 @@ void pad_host_port(void) { swap_port(); }
 static void start_machine(void) {
     c64_init(game->rom[0], game->rom[1], game->rom[2]);
     game_insert_media(game);
+    d64_save_path(sav_path);   /* files the game saved last time (high scores) */
     screen_reset();
     joy[0] = joy[1] = 0;
     c64_type(game->cmd);
@@ -302,6 +303,7 @@ void runner_main(GameCfg *g) {
     /* remember the screen size in <game>.cfg next to the .exe */
     GetModuleFileNameA(0, cfg_path, sizeof cfg_path - 8);
     { char *dot = strrchr(cfg_path, '.'), *sl = strrchr(cfg_path, '\\'); if (dot && (!sl || dot > sl)) *dot = 0; strcat(cfg_path, ".cfg"); }
+    strcpy(sav_path, cfg_path); strcpy(sav_path + strlen(sav_path) - 4, ".sav");   /* <game>.sav: files the game saves */
     screen_load(cfg_path);
     WNDCLASSEXA wc; memset(&wc, 0, sizeof wc);
     wc.cbSize = sizeof wc; wc.style = 3; wc.lpfnWndProc = wndproc; wc.hInstance = inst;
@@ -336,6 +338,7 @@ void runner_main(GameCfg *g) {
             int extra = (c64_typing() ? 8 : 0) + (turbo_key ? 6 : 0);
             for (int i = 0; i < extra; i++) c64_run_frame(0, 0);
             int n = c64_run_frame(au, 2048);
+            if (iec_drive_code == 1) { iec_drive_code = 2; osd("NEEDS A 1541 DRIVE"); osd_timer = 500; }
             if (!extra) queue_audio(au, n);
         }
         if (!paused) screen_update_crop();

@@ -91,6 +91,10 @@ int d64_directory(char lines[][40], int max);
 void traps_arm(void);
 int trap_check(void);                   /* called when pc hits a trap address */
 extern uint16_t trap_load_addr, trap_save_addr;
+extern uint8_t trap_page[256];          /* pages that hold a trap address */
+void iec_arm(void);                     /* the serial bus routines become a virtual 1541 (device 8) */
+extern int iec_drive_code;              /* 1 once a game has sent its own loader to the drive (needs a real 1541) */
+void d64_save_path(const char *path);   /* keep saved files in this file (loaded now, written on each save) */
 extern int loads_done;
 extern int prg_mode;                    /* a .prg file instead of a disk */
 void prg_set(const uint8_t *data, size_t len, const char *name);

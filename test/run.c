@@ -48,6 +48,7 @@ int main(int argc, char **argv) {
     if (trace_dir) { rc_reset(); rc_trace_begin(); }
     if (t64_valid(im, il)) printf("t64: %d files\n", t64_set(im, il));
     else if (strstr(img, ".prg") || strstr(img, ".PRG")) prg_set(im, il, "GAME"); else d64_add(im, il);
+    if (getenv("SAVEFILE")) d64_save_path(getenv("SAVEFILE"));
     if (typed) c64_type(typed);
     FILE *w = wav ? fopen(wav, "wb") : 0;
     if (w) fseek(w, 44, 0);
@@ -59,7 +60,7 @@ int main(int argc, char **argv) {
         if (seed && f >= rstart && f % 7 == 0) {   /* random play: joystick, sometimes a key */
             seed = seed * 1103515245u + 12345u;
             joy[1] = (uint8_t)((seed >> 16) & 0x1F);
-            if (((seed >> 24) & 31) == 0) { static int lk = -1; if (lk >= 0) c64_key(lk, 0); lk = (int)((seed >> 8) & 63); c64_key(lk, 1); }
+            if (!getenv("NOKEYS") && ((seed >> 24) & 31) == 0) { static int lk = -1; if (lk >= 0) c64_key(lk, 0); lk = (int)((seed >> 8) & 63); c64_key(lk, 1); }
         }
 #ifdef DBG_LOG
         { extern unsigned dbg_watch; if (getenv("WATCH")) dbg_watch = (unsigned)strtoul(getenv("WATCH"), 0, 16); }

@@ -52,9 +52,13 @@ operands the game rewrites while it runs (common on the C64) are read from
 memory instead of being fixed in the code. Anything the trace never saw runs
 on the built-in 6510 interpreter, so nothing is missing.
 
-Disks load through the KERNAL's LOAD routine at full speed: no waiting for
-the 1541. Games with their own fast loaders, which talk to the drive directly,
-aren't supported yet.
+The disk drive is answered at the KERNAL level, at full speed: LOAD, SAVE,
+and files opened with OPEN (high-score tables, saved positions) all work
+with no waiting for the 1541. Files a game saves go into <game>.sav next to
+the game (the disk image itself is never changed), so high scores are still
+there next time. Games whose loader sends its own program to the drive (many
+fast loaders) need real 1541 emulation, which isn't there yet: such a game
+shows "NEEDS A 1541 DRIVE", and the builder warns about it after tracing.
 
 CONTROLS (Windows)
 ------------------
@@ -75,6 +79,9 @@ RB=F5 LT=Y RT=N START=RUNSTOP BACK=DISK; d-pad and left stick = joystick).
   BACK + RB (or LB)  = screen size     BACK + START = quit the game
   BACK on its own does its job when you let go.
 A second pad drives the other joystick port.
+Some games use the F keys themselves (Rygar: F1 pauses, F5 turns the sound
+off and on). If a pad button does something odd, check what the game does
+with that key, and map the button to something else or NONE.
 The screen size is remembered in <game>.cfg next to the .exe.
 
 NINTENDO SWITCH (homebrew)
@@ -103,9 +110,10 @@ next to the disk is used automatically.
 
 LIMITATIONS
 -----------
-* PAL C64 only. No 1541 drive emulation yet: loaders that bypass the KERNAL
-  won't load. .t64 tape images are supported (files load instantly, in
-  order); raw .tap tapes and cartridges (.crt) are not supported yet.
-* SAVE (e.g. high scores) is accepted but not written back to the disk.
+* PAL C64 only.
+* No real 1541 yet: fast loaders that run their own code in the drive
+  won't load (see HOW IT WORKS).
+* .t64 tape images are supported (files load instantly, in order); raw .tap
+  tapes and cartridges (.crt) are not supported yet.
 * The SID filter follows a typical 6581; individual chips varied a lot.
 * Effects that change the VIC-II mid-line are drawn per 8 pixels.

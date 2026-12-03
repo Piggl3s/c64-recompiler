@@ -53,6 +53,7 @@ int trace_game(const GameCfg *g, int minutes, int sessions, void (*log)(const ch
     static int16_t au[4096];
     rc_reset();
     rc_trace_begin();
+    int drive_code = 0;
     for (int s = 0; s < sessions; s++) {
         c64_init(g->rom[0], g->rom[1], g->rom[2]);
         game_insert_media(g);
@@ -88,11 +89,15 @@ int trace_game(const GameCfg *g, int minutes, int sessions, void (*log)(const ch
         }
         joy[0] = joy[1] = 0;
         c64_keys_clear();
+        drive_code |= iec_drive_code;
         snprintf(msg, sizeof msg, "  session %d/%d: played %d s, %d blocks so far (%d RAM, %d ROM)", s + 1, sessions,
                  frames / 50, rc_block_count(), rc_ram_blocks, rc_rom_blocks);
         if (log) log(msg);
     }
     rc_trace_end();
+    if (drive_code && log)
+        log("  Note: this game sends its own loader program to the disk drive (a fast loader). That needs a real 1541 "
+            "drive, which isn't emulated yet, so it will probably stop at a black screen when it tries to load.");
     return rc_block_count();
 }
 

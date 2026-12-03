@@ -89,6 +89,8 @@ Recompiled games running as Windows programs:
 - Two CIAs with timers, TOD clock, keyboard and joysticks
 - Disks (`.d64`, including multi-disk games with swapping), tapes (`.t64`)
   and programs (`.prg`); files load instantly through the KERNAL
+- A virtual disk drive at the KERNAL level: LOAD, SAVE and OPEN/CLOSE files
+  all work, and files a game saves (high scores) are kept in `<game>.sav`
 - Screen sizes: full picture, zoom (border cropped) or stretch
 - Controllers: Xbox-style pads on Windows, Joy-Cons / Pro Controller on Switch,
   with every button mappable to any C64 key or an action such as *swap joystick
@@ -141,10 +143,10 @@ registers compared every 50 frames) across the test games.
 
 ## Limitations
 
-- PAL only. No 1541 drive emulation yet, so loaders that talk to the drive
-  directly (many fast loaders) won't load.
+- PAL only.
+- No real 1541 yet, so fast loaders that run their own code in the drive won't
+  load; such games show *NEEDS A 1541 DRIVE*, and the builder warns about it.
 - Raw `.tap` tapes and cartridges (`.crt`) aren't supported yet.
-- SAVE (e.g. high scores) is accepted but not written back to the disk.
 
 ## Building from source
 
@@ -163,7 +165,7 @@ Layout:
 |---|---|
 | `gen/gen_6502.py` | generates the 6510 interpreter and per-instruction C templates |
 | `src/c64.c`, `vic.c`, `sid.c`, `cia.c` | the C64 hardware |
-| `src/d64.c` | disks, tapes, programs and the KERNAL load/save traps |
+| `src/d64.c` | disks, tapes, programs, the KERNAL load/save traps and the virtual drive |
 | `src/recomp.c`, `blocks_rt.c` | the recompiler and the block runtime |
 | `src/build_core.c` | tracing and game detection |
 | `src/win_builder.c` | the builder window |

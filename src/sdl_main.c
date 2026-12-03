@@ -25,7 +25,7 @@ static int osd_timer, port = 2;
 
 /* ---------------- button map, actions, screen size ---------------- */
 /* The map comes from the builder as "A=FIRE B=SPACE ..." (see padmap.h). */
-static char cfg_path[512];
+static char cfg_path[512], sav_path[512];
 void sdl_parse_buttons(const char *spec) { pad_set_map(spec); }
 int sdl_button_key(int b) { return pad_map_key(b); }
 
@@ -210,6 +210,7 @@ static void draw_osd(int ox, int oy) {
 void sdl_start_machine(void) {
     c64_init(game.rom[0], game.rom[1], game.rom[2]);
     game_insert_media(&game);
+    d64_save_path(sav_path);   /* files the game saved last time (high scores) */
     screen_reset();
     joy[0] = joy[1] = 0;
     c64_type(game.cmd);
@@ -226,6 +227,7 @@ int sdl_frame(void) {
         int extra = (c64_typing() ? 8 : 0) + (turbo_hold ? 6 : 0);
         for (int i = 0; i < extra; i++) c64_run_frame(0, 0);
         int n = c64_run_frame(au, 2048);
+        if (iec_drive_code == 1) { iec_drive_code = 2; osd("NEEDS A 1541 DRIVE"); osd_timer = 500; }
         /* Keep 2-6 frames of sound queued: enough lead that the device never
            runs dry, little enough to stay in sync with the picture. */
         if (audio) {
@@ -256,6 +258,7 @@ int main(int argc, char **argv) {
     /* remember the screen size next to the program (sdmc:/switch/<game>.nro.cfg) */
     if (argc > 0 && argv[0] && argv[0][0] && strlen(argv[0]) < sizeof cfg_path - 5)
         snprintf(cfg_path, sizeof cfg_path, "%s.cfg", argv[0]);
+    if (cfg_path[0]) snprintf(sav_path, sizeof sav_path, "%.*s.sav", (int)(strlen(cfg_path) - 4), cfg_path);
     screen_load(cfg_path);
     sdl_parse_buttons(game_buttons());
     port = game.joyport == 1 ? 1 : 2;
