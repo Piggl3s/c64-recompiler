@@ -11,6 +11,8 @@ translates that code into C, which is then compiled to native code. Anything the
 trace didn't see still runs through a built-in 6510 interpreter, so the game is
 never missing code.
 
+<p align="center"><img src="docs/builder.png" alt="The C64 Recompiler builder window" width="600"></p>
+
 The sister project for the Amstrad CPC 464 is
 [cpc-recompiler](https://github.com/Piggl3s/cpc-recompiler).
 

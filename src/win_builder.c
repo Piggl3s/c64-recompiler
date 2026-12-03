@@ -967,7 +967,7 @@ void builder_main(void) {
     SendMessageA(h_port, 0x0143, 0, (LPARAM)"Port 1");
     SendMessageA(h_port, 0x014E, 0, 0);
     mk("STATIC", "(F10 swaps ports while playing)", 0, 450, 216, 290, 20, 0);
-    mk("STATIC", "Build for:", 0, 16, 318, 120, 20, 0);
+    mk("STATIC", "Build for:", 0, 16, 250, 120, 20, 0);
     h_target = mk("COMBOBOX", "", 3 /* CBS_DROPDOWNLIST */ | WS_VSCROLL | WS_TABSTOP, 140, 247, 300, 200, ID_TARGET);
     SendMessageA(h_target, 0x0143 /* CB_ADDSTRING */, 0, (LPARAM)"Windows .exe (PC)");
     SendMessageA(h_target, 0x0143, 0, (LPARAM)"Nintendo Switch .nro (homebrew)");
@@ -976,7 +976,7 @@ void builder_main(void) {
     h_buttons = mk("EDIT", btn_text[0], ES_AUTOHSCROLL | WS_TABSTOP, 140, 281, 570, 24, ID_BUTTONS);
     h_info = mk("BUTTON", "?", BS_PUSHBUTTON, 716, 281, 28, 24, ID_INFO);
     SetTimer(hwnd, 7, 100, 0);
-    mk("STATIC", "Icon:", 0, 16, 250, 120, 20, 0);
+    mk("STATIC", "Icon:", 0, 16, 318, 120, 20, 0);
     h_icon_path = mk("EDIT", "(default icon)", ES_READONLY | ES_AUTOHSCROLL, 140, 315, 340, 24, ID_ICON_PATH);
     mk("BUTTON", "Choose...", BS_PUSHBUTTON | WS_TABSTOP, 486, 314, 90, 26, ID_ICON_PICK);
     mk("BUTTON", "Default", BS_PUSHBUTTON | WS_TABSTOP, 582, 314, 80, 26, ID_ICON_DEFAULT);
