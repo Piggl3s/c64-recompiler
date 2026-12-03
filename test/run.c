@@ -1,5 +1,6 @@
 /* Headless C64: run.c roms_dir image [-a "typed"] [-f frames] [-p every] [-o dir] [-k frame:key:down] [-j frame:bits] [-w out.wav] */
 #include "../src/c64.h"
+#include "../src/screen.h"
 #include "../src/blocks_rt.h"
 #include "../src/recomp.h"
 #include <stdio.h>
@@ -59,6 +60,9 @@ int main(int argc, char **argv) {
     static int16_t au[4096 * 2];
     for (int f = 1; f <= frames; f++) {
         for (int i = 0; i < nk; i++) if (kf[i] == f) c64_key(kk[i], kd[i]);
+        if (getenv("CROPLOG")) { extern void screen_update_crop(void); extern ScrRect screen_source(void); extern int view_mode;
+            view_mode = 1; screen_update_crop(); ScrRect r = screen_source(); static ScrRect last;
+            if (r.x != last.x || r.y != last.y || r.w != last.w || r.h != last.h) { printf("crop f%d: %d,%d %dx%d\n", f, r.x, r.y, r.w, r.h); last = r; } }
         if (getenv("DRVDUMPAT") && f == atoi(getenv("DRVDUMPAT"))) { extern uint8_t drv_ram[2048]; FILE *d = fopen(getenv("DRVDUMPOUT"), "wb"); fwrite(drv_ram, 1, 2048, d); fclose(d); }
         if (getenv("DRVDBG") && f % atoi(getenv("DRVDBG")) == 0) { extern void drive_debug(char *, int); char b[300]; drive_debug(b, 300); printf("f%d pc=%04X %s\n", f, pc, b); }
         for (int i = 0; i < nj; i++) if (jf[i] == f) joy[jport] = (uint8_t)jb[i];

@@ -19,7 +19,10 @@ static struct { short x0, y0, x1, y1; } hist[CROP_HIST];
 static int hpos, wait_frames = 100;
 static ScrRect crop = {STD_X0, STD_Y0, STD_X1 - STD_X0, STD_Y1 - STD_Y0};
 
-void screen_reset(void) { memset(hist, 0, sizeof hist); wait_frames = 100; }   /* skip 2 s of power-on noise */
+void screen_reset(void) {   /* skip 2 s of power-on noise */
+    memset(hist, 0, sizeof hist); wait_frames = 100;
+    crop.x = STD_X0; crop.y = STD_Y0; crop.w = STD_X1 - STD_X0; crop.h = STD_Y1 - STD_Y0;
+}   /* skip 2 s of power-on noise */
 
 static uint32_t border_colour(void) {
     uint32_t c[4] = {fb[0], fb[FB_W - 1], fb[(FB_H - 1) * FB_W], fb[FB_H * FB_W - 1]};
@@ -30,8 +33,35 @@ static uint32_t border_colour(void) {
     }
     return c[0];
 }
+static void crop_from_history(void) {
+    int x0 = STD_X0, y0 = STD_Y0, x1 = STD_X1, y1 = STD_Y1;
+    for (int i = 0; i < CROP_HIST; i++) {
+        if (!hist[i].x1) continue;
+        if (hist[i].x0 < x0) x0 = hist[i].x0;
+        if (hist[i].y0 < y0) y0 = hist[i].y0;
+        if (hist[i].x1 > x1) x1 = hist[i].x1;
+        if (hist[i].y1 > y1) y1 = hist[i].y1;
+    }
+    /* whole characters across */
+    x0 &= ~7; x1 = (x1 + 7) & ~7;
+    if (x1 > FB_W) x1 = FB_W;
+    if (y1 > FB_H) y1 = FB_H;
+    crop.x = x0; crop.y = y0; crop.w = x1 - x0; crop.h = y1 - y0;
+}
 void screen_update_crop(void) {
     if (wait_frames) { wait_frames--; return; }
+    /* loaders often flash stripes in the border: what's drawn while the drive
+       is loading (and a second either side) doesn't count. The stripes start
+       just before a fast loader hands its code to the drive, so the last
+       second is forgotten when that happens. */
+    static int load_hold, was_active;
+    if (drive_active && !was_active) {
+        for (int i = 1; i <= 60; i++) memset(&hist[(hpos - i + CROP_HIST) % CROP_HIST], 0, sizeof hist[0]);
+        crop_from_history();
+    }
+    was_active = drive_active;
+    if (drive_busy()) load_hold = 50;
+    if (load_hold) { load_hold--; return; }
     uint32_t bc = border_colour();
     int x0 = STD_X0, y0 = STD_Y0, x1 = STD_X1, y1 = STD_Y1;
     for (int y = 0; y < FB_H; y++) {
@@ -49,18 +79,7 @@ void screen_update_crop(void) {
     }
     hist[hpos].x0 = (short)x0; hist[hpos].y0 = (short)y0; hist[hpos].x1 = (short)x1; hist[hpos].y1 = (short)y1;
     hpos = (hpos + 1) % CROP_HIST;
-    for (int i = 0; i < CROP_HIST; i++) {
-        if (!hist[i].x1) continue;
-        if (hist[i].x0 < x0) x0 = hist[i].x0;
-        if (hist[i].y0 < y0) y0 = hist[i].y0;
-        if (hist[i].x1 > x1) x1 = hist[i].x1;
-        if (hist[i].y1 > y1) y1 = hist[i].y1;
-    }
-    /* whole characters across */
-    x0 &= ~7; x1 = (x1 + 7) & ~7;
-    if (x1 > FB_W) x1 = FB_W;
-    if (y1 > FB_H) y1 = FB_H;
-    crop.x = x0; crop.y = y0; crop.w = x1 - x0; crop.h = y1 - y0;
+    crop_from_history();
 }
 ScrRect screen_source(void) {
     ScrRect full = {0, 0, FB_W, FB_H};
