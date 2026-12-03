@@ -12,6 +12,7 @@ src/embedded.c
 src/roms.c
 src/m6502_interp.c
 src/m6502_tables.c
+src/d6502_interp.c
 
 # game images and original ROMs (not part of the project)
 games/

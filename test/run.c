@@ -40,6 +40,9 @@ int main(int argc, char **argv) {
     snprintf(p, sizeof p, "%s/kernal", rd); uint8_t *k = load(p, &n);
     snprintf(p, sizeof p, "%s/basic", rd); uint8_t *b = load(p, &n);
     snprintf(p, sizeof p, "%s/chargen", rd); uint8_t *c = load(p, &n);
+    snprintf(p, sizeof p, "%s/dos1541", rd);
+    if (!getenv("NODRIVE")) { FILE *df = fopen(p, "rb"); if (df) { fclose(df); drive_set_rom(load(p, &n)); printf("1541 drive ROM loaded\n"); } }
+    if (getenv("REALDRIVE")) drive_always = 1;
     size_t il; uint8_t *im = load(img, &il);
     use_blocks = rc;
     blocks_init();
@@ -56,6 +59,8 @@ int main(int argc, char **argv) {
     static int16_t au[4096 * 2];
     for (int f = 1; f <= frames; f++) {
         for (int i = 0; i < nk; i++) if (kf[i] == f) c64_key(kk[i], kd[i]);
+        if (getenv("DRVDUMPAT") && f == atoi(getenv("DRVDUMPAT"))) { extern uint8_t drv_ram[2048]; FILE *d = fopen(getenv("DRVDUMPOUT"), "wb"); fwrite(drv_ram, 1, 2048, d); fclose(d); }
+        if (getenv("DRVDBG") && f % atoi(getenv("DRVDBG")) == 0) { extern void drive_debug(char *, int); char b[300]; drive_debug(b, 300); printf("f%d pc=%04X %s\n", f, pc, b); }
         for (int i = 0; i < nj; i++) if (jf[i] == f) joy[jport] = (uint8_t)jb[i];
         if (seed && f >= rstart && f % 7 == 0) {   /* random play: joystick, sometimes a key */
             seed = seed * 1103515245u + 12345u;

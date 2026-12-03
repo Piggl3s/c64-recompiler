@@ -36,7 +36,8 @@ A C64 needs its KERNAL, BASIC and character ROMs. Two choices:
                  them in a VICE install (C:\*VICE*\C64), or click
                  "Original ROMs..." and pick the KERNAL file (BASIC and
                  CHARGEN must be in the same folder). The choice is
-                 remembered in C64Recompiler.ini.
+                 remembered in C64Recompiler.ini. The 1541 drive ROM is
+                 picked up from the same folder or VICE's DRIVES folder.
 A game is built with the ROMs chosen when you press Build, and carries them
 inside it. Games built with original ROMs are for your own use: don't share
 them.
@@ -56,9 +57,17 @@ The disk drive is answered at the KERNAL level, at full speed: LOAD, SAVE,
 and files opened with OPEN (high-score tables, saved positions) all work
 with no waiting for the 1541. Files a game saves go into <game>.sav next to
 the game (the disk image itself is never changed), so high scores are still
-there next time. Games whose loader sends its own program to the drive (many
-fast loaders) need real 1541 emulation, which isn't there yet: such a game
-shows "NEEDS A 1541 DRIVE", and the builder warns about it after tracing.
+there next time.
+
+Many games bring their own fast loader: they send a small program to the
+disk drive and run it there. For those the tool has a real 1541 too: the
+drive's own 6502 running Commodore's DOS ROM, its two VIA chips, the disk
+surface (GCR tracks built from the .d64) and the serial bus wires, in
+lockstep with the C64. It takes over the moment a game sends code to the
+drive, and the game runs five times faster while the drive's motor is on,
+so loading doesn't drag. This needs the 1541 ROM, which the tool finds in
+VICE's DRIVES folder (next to its C64 folder), and is used with the original
+ROMs only: with the Open ROMs such a game shows "NEEDS A 1541 DRIVE".
 
 CONTROLS (Windows)
 ------------------
@@ -111,8 +120,9 @@ next to the disk is used automatically.
 LIMITATIONS
 -----------
 * PAL C64 only.
-* No real 1541 yet: fast loaders that run their own code in the drive
-  won't load (see HOW IT WORKS).
+* .d64 images only: original disks with copy protection (which need .g64
+  images) won't load. Anything a fast loader writes to the disk lasts until
+  the game is closed.
 * .t64 tape images are supported (files load instantly, in order); raw .tap
   tapes and cartridges (.crt) are not supported yet.
 * The SID filter follows a typical 6581; individual chips varied a lot.

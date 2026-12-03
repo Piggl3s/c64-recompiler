@@ -94,7 +94,25 @@ extern uint16_t trap_load_addr, trap_save_addr;
 extern uint8_t trap_page[256];          /* pages that hold a trap address */
 void iec_arm(void);                     /* the serial bus routines become a virtual 1541 (device 8) */
 extern int iec_drive_code;              /* 1 once a game has sent its own loader to the drive (needs a real 1541) */
-void d64_save_path(const char *path);   /* keep saved files in this file (loaded now, written on each save) */
+void d64_save_path(const char *path);
+const uint8_t *d64_sector(int t, int s);   /* the current disk's sectors (NULL if none) */
+int d64_tracks(void);
+/* the real 1541 (drive1541.c), used once a game runs its own code in the drive */
+extern int drive_active;
+extern int drive_always;                     /* accurate mode: the real drive from power-on, no shortcuts */
+void drive_set_rom(const uint8_t *rom16k);   /* NULL: no drive ROM, so no real drive */
+int drive_available(void);
+int drive_busy(void);                        /* active with the motor running (a load in progress) */
+void drive_reset(void);
+void drive_sync(int64_t c64cyc);
+void drive_sync_read(int64_t c64cyc);
+void drive_disk_changed(void);
+int drive_take_command(const uint8_t *cmd, int len);
+int drive_run_command(const uint8_t *cmd, int len);
+int drive_mem_write(uint16_t a, const uint8_t *d, int n);
+int drive_mem_read(uint16_t a, uint8_t *d, int n);
+void iec_c64_out(uint8_t pa);                /* CIA2 port A as driven */
+uint8_t iec_c64_in(void);                    /* CLK (bit 6) and DATA (bit 7) as the C64 reads them */   /* keep saved files in this file (loaded now, written on each save) */
 extern int loads_done;
 extern int prg_mode;                    /* a .prg file instead of a disk */
 void prg_set(const uint8_t *data, size_t len, const char *name);

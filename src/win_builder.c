@@ -112,7 +112,9 @@ static void clean_title(const char *path, char *title, size_t cap) {
    BASIC, character set) are used when the user points at them, or found in
    a VICE folder; the choice is remembered in an .ini next to the tool. */
 static uint8_t orig_rom[3][8192];
-static int have_orig, use_orig;
+static uint8_t drive_rom[16384];        /* the 1541's DOS, for games with their own fast loaders */
+static int have_orig, use_orig, have_drive;
+static char drive_path[1400];
 static char orig_dir[1024], ini_path[1024];
 static int read_exact(const char *path, uint8_t *out, size_t want) {
     uint8_t *d; size_t n;
@@ -150,11 +152,27 @@ static int load_orig_roms(const char *dir) {
     memcpy(orig_rom, t, sizeof t);
     strcpy(orig_dir, dir);
     have_orig = 1;
+    /* the 1541 drive ROM: in the same folder, or VICE's DRIVES folder next to it */
+    static const char *const dn[] = {"dos1541-325302-01+901229-05.bin", "dos1541ii-251968-03.bin", "dos1541", "dos1541.bin", "1541.rom", "dos1541.rom", "1541-ii.rom", 0};
+    char dd[1100]; strcpy(dd, dir);
+    char *sl = strrchr(dd, '\\');
+    have_drive = find_rom(dir, dn, "dos1541", 16384, drive_rom);
+    if (have_drive) snprintf(drive_path, sizeof drive_path, "%s", dir);
+    else if (sl) {
+        strcpy(sl + 1, "DRIVES");
+        have_drive = find_rom(dd, dn, "dos1541", 16384, drive_rom);
+        if (have_drive) snprintf(drive_path, sizeof drive_path, "%s", dd);
+    }
     return 1;
+}
+static void log_drive(void) {
+    if (!use_orig) return;
+    if (have_drive) ui_logf("Found the 1541 drive ROM in %s: games with their own fast loaders get a real (emulated) 1541.", drive_path);
+    else ui_log("No 1541 drive ROM found (VICE keeps it in its DRIVES folder): games with their own fast loaders won't load.");
 }
 static void show_roms(void) {
     char t[1200];
-    if (use_orig) snprintf(t, sizeof t, "Original Commodore ROMs from %s", orig_dir);
+    if (use_orig) snprintf(t, sizeof t, "Original Commodore ROMs from %s%s", orig_dir, have_drive ? " (+ 1541 drive)" : "");
     else snprintf(t, sizeof t, "Open ROMs (free, built in)%s", have_orig ? "" : " - use originals for best compatibility");
     SetWindowTextA(h_roms, t);
 }
@@ -200,6 +218,7 @@ static void roms_startup(void) {
         set_rom_choice(1);
     }
     if (!use_orig) ui_log("Using the free Open ROMs. For best compatibility point the tool at original C64 ROMs (Original ROMs... button).");
+    log_drive();
     show_roms();
 }
 static void choose_orig_roms(void) {
@@ -211,15 +230,17 @@ static void choose_orig_roms(void) {
     o.lpstrFile = file; o.nMaxFile = sizeof file; o.Flags = 0x1000 | 0x800;
     if (!GetOpenFileNameA(&o)) return;
     char *sl = strrchr(file, '\\'); if (sl) *sl = 0;
-    if (load_orig_roms(file)) { set_rom_choice(1); ui_logf("Using the original C64 ROMs from %s", orig_dir); }
+    if (load_orig_roms(file)) { set_rom_choice(1); ui_logf("Using the original C64 ROMs from %s", orig_dir); log_drive(); }
     else ui_logf("Could not find KERNAL (8 KB), BASIC (8 KB) and CHARGEN (4 KB) ROM files in %s", file);
 }
 static void apply_roms(GameCfg *g) {
     if (use_orig) {
         g->rom[0] = orig_rom[0]; g->rom[1] = orig_rom[1]; g->rom[2] = orig_rom[2];
+        g->drive_rom = have_drive ? drive_rom : 0;
         snprintf(g->rom_name, sizeof g->rom_name, "Original Commodore ROMs");
     } else {
         g->rom[0] = (uint8_t *)rom_open_kernal; g->rom[1] = (uint8_t *)rom_open_basic; g->rom[2] = (uint8_t *)rom_open_char;
+        g->drive_rom = 0;                   /* no Commodore code in a game built with the Open ROMs */
         snprintf(g->rom_name, sizeof g->rom_name, "Open ROMs");
     }
 }
@@ -426,7 +447,7 @@ static DWORD build_thread(void *arg) {
     ui_log(msg);
 
     /* compile everything, a few processes at a time */
-    const char *rt[] = {"c64.c", "vic.c", "cia.c", "sid.c", "d64.c", "m6502_core.c", "m6502_interp.c", "blocks_rt.c",
+    const char *rt[] = {"c64.c", "vic.c", "cia.c", "sid.c", "d64.c", "drive1541.c", "d6502_interp.c", "m6502_core.c", "m6502_interp.c", "blocks_rt.c",
                         "win_runner.c", "win_main.c", "minicrt.c", "roms.c", "game_media.c", "osd_font.c", "padmap.c", "screen.c", "blocks_index.c", 0};
     char *units[512]; int nu = 0;
     for (int i = 0; rt[i]; i++) units[nu++] = (char *)rt[i];

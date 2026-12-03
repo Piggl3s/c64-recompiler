@@ -47,7 +47,8 @@ A C64 needs its KERNAL, BASIC and character ROMs. You have two choices:
 - **Original ROMs** (best compatibility): Commodore's own. They are still under
   copyright, so they are **not included**. The tool finds them in a VICE install
   (`C:\*VICE*\C64`), or you can point it at your own copies with
-  **Original ROMs...**.
+  **Original ROMs...**. The 1541 drive ROM, needed for games with their own
+  fast loaders, is picked up from VICE's `DRIVES` folder.
 
 A game carries the ROMs it was built with. Games built with the original ROMs are
 for your own use only: don't share them.
@@ -78,6 +79,10 @@ Recompiled games running as Windows programs:
 |---|---|
 | ![Road Warrior car selection](docs/roadwarrior.png) | ![Rambo loading picture](docs/rambo.png) |
 
+| RoboCop 2 (own fast loader, real 1541) | RoboCop 3 (own fast loader, real 1541) |
+|---|---|
+| ![RoboCop 2, level 1](docs/robocop2.png) | ![RoboCop 3, level 1](docs/robocop3.png) |
+
 ## Features
 
 - PAL C64: 6510 CPU with exact timings, illegal opcodes and decimal mode
@@ -91,6 +96,9 @@ Recompiled games running as Windows programs:
   and programs (`.prg`); files load instantly through the KERNAL
 - A virtual disk drive at the KERNAL level: LOAD, SAVE and OPEN/CLOSE files
   all work, and files a game saves (high scores) are kept in `<game>.sav`
+- A real 1541 for games with their own fast loaders: the drive's 6502 running
+  its DOS ROM, two VIAs, GCR disk tracks and the serial bus, in lockstep with
+  the C64, with automatic fast-forward while the drive motor runs
 - Screen sizes: full picture, zoom (border cropped) or stretch
 - Controllers: Xbox-style pads on Windows, Joy-Cons / Pro Controller on Switch,
   with every button mappable to any C64 key or an action such as *swap joystick
@@ -144,8 +152,9 @@ registers compared every 50 frames) across the test games.
 ## Limitations
 
 - PAL only.
-- No real 1541 yet, so fast loaders that run their own code in the drive won't
-  load; such games show *NEEDS A 1541 DRIVE*, and the builder warns about it.
+- `.d64` only: copy-protected originals that need `.g64` images won't load.
+- Fast loaders need the 1541 ROM (VICE's `DRIVES` folder) and the original ROMs;
+  with the Open ROMs such games show *NEEDS A 1541 DRIVE*.
 - Raw `.tap` tapes and cartridges (`.crt`) aren't supported yet.
 
 ## Building from source
@@ -163,9 +172,10 @@ Layout:
 
 | Path | |
 |---|---|
-| `gen/gen_6502.py` | generates the 6510 interpreter and per-instruction C templates |
+| `gen/gen_6502.py` | generates the 6510 interpreter, the 1541's 6502 and per-instruction C templates |
 | `src/c64.c`, `vic.c`, `sid.c`, `cia.c` | the C64 hardware |
 | `src/d64.c` | disks, tapes, programs, the KERNAL load/save traps and the virtual drive |
+| `src/drive1541.c` | the real 1541: VIAs, GCR disk, serial bus (its 6502 is `d6502_interp.c`) |
 | `src/recomp.c`, `blocks_rt.c` | the recompiler and the block runtime |
 | `src/build_core.c` | tracing and game detection |
 | `src/win_builder.c` | the builder window |

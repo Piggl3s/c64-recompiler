@@ -32,6 +32,8 @@ static const uint8_t *sector(int t, int s) {
     off = (off + (size_t)s) * 256;
     return off + 256 <= disks[cur].len ? disks[cur].img + off : 0;
 }
+const uint8_t *d64_sector(int t, int s) { return sector(t, s); }
+int d64_tracks(void) { return cur < ndisks ? disks[cur].tracks : 35; }
 int d64_add(const uint8_t *img, size_t len) {
     if (ndisks >= MAX_DISKS) return -1;
     int tracks = len >= 196608 ? 40 : 35;
@@ -42,7 +44,7 @@ int d64_add(const uint8_t *img, size_t len) {
 void d64_eject_all(void) { ndisks = 0; cur = 0; prg_mode = 0; nmfiles = 0; tape_pos = 0; for (int i = 0; i < MAX_SAVED; i++) saved[i].used = 0; }
 int d64_count(void) { return ndisks; }
 int d64_current(void) { return cur; }
-void d64_select(int n) { if (n >= 0 && n < ndisks) cur = n; }
+void d64_select(int n) { if (n >= 0 && n < ndisks && n != cur) { cur = n; drive_disk_changed(); } }
 void prg_set(const uint8_t *data, size_t len, const char *name) {
     if (len < 2) return;
     MemFile *m = &mfiles[0];
@@ -276,6 +278,7 @@ int trap_check(void) {
     /* only while the KERNAL ROM is what the CPU sees there */
     if (rd_page[pc >> 8] != (uint8_t *)rom_kernal + ((pc >> 8) - 0xE0) * 256 || pc < 0xE000) return 0;
     if (pc != trap_load_addr && pc != trap_save_addr) return iec_trap();
+    if (drive_always && drive_available()) return 0;                 /* accurate mode: the real drive does it all */
     uint8_t device = ram[0xBA];
     if (device < 8 && !(prg_mode && device == 1)) return 0;   /* tape loads are served from a .t64 or .prg */
     if (pc == trap_save_addr) {   /* kept as a saved file (the disk image itself is not changed) */
@@ -346,9 +349,9 @@ static struct { int open, write, slot; size_t len, pos; char name[24]; } chn[16]
 static int listener, talker, lch, tch, naming;
 static char namebuf[48]; static int namelen;
 static char cmdbuf[48]; static int cmdlen;
-static char status[48] = "73,CBM DOS V2.6 1541,00,00\r"; static size_t status_pos;
+static char status[48] = "73,CBM DOS V2.6 1541,00,00\r"; static size_t status_pos, status_len = 27;
 
-static void set_status(const char *s) { copy_name(status, s, sizeof status); status_pos = 0; }
+static void set_status(const char *s) { copy_name(status, s, sizeof status); status_pos = 0; status_len = strlen(status); }
 static int drive_present(void) { return ndisks > 0; }
 
 void iec_arm(void) {
@@ -409,11 +412,34 @@ static void scratch(const char *pat) {
     if (any) saved_write_file();
 }
 int iec_drive_code;   /* set when a game sends its own code to the drive (M-E/B-E), which needs a real 1541 */
-static void dos_command(const char *c) {
-    if ((c[0] == 'M' || c[0] == 'B') && c[1] == '-' && c[2] == 'E' && !iec_drive_code) iec_drive_code = 1;   /* run code in the drive */
+static void dos_command(const char *c, int len) {
 #ifdef DBG_IEC
-    fprintf(stderr, "DOS command: %c%c%c (%d bytes)\n", c[0], c[1] ? c[1] : ' ', c[1] && c[2] ? c[2] : ' ', (int)strlen(c));
+    fprintf(stderr, "DOS command: %c%c%c (%d bytes):", c[0], len > 1 ? c[1] : ' ', len > 2 ? c[2] : ' ', len);
+    for (int i = 0; i < len; i++) fprintf(stderr, " %02X", (uint8_t)c[i]);
+    fprintf(stderr, "\n");
 #endif
+    const uint8_t *u = (const uint8_t *)c;
+    if (len >= 6 && c[0] == 'M' && c[1] == '-' && c[2] == 'W') {        /* memory write: to the real drive's RAM */
+        int n = u[5]; if (n > len - 6) n = len - 6;
+        drive_mem_write((uint16_t)(u[3] | (u[4] << 8)), u + 6, n);
+        set_status("00, OK,00,00\r"); return;
+    }
+    if (len >= 5 && c[0] == 'M' && c[1] == '-' && c[2] == 'R') {        /* memory read: answered on the command channel */
+        int n = len >= 6 ? u[5] : 1; if (n < 1) n = 1; if (n > (int)sizeof status) n = (int)sizeof status;
+        if (!drive_mem_read((uint16_t)(u[3] | (u[4] << 8)), (uint8_t *)status, n)) memset(status, 0, (size_t)n);
+        status_pos = 0; status_len = (size_t)n; return;
+    }
+    int runs_code = len >= 2 && (((c[0] == 'M' || c[0] == 'B') && c[1] == '-' && len >= 3 && c[2] == 'E') ||
+                                 (c[0] == 'U' && ((c[1] >= '3' && c[1] <= '8') || (c[1] >= 'C' && c[1] <= 'H'))) || c[0] == '&');
+    if (runs_code) {                                                   /* code in the drive: the real 1541 takes over */
+        if (drive_take_command(u, len)) { set_status("00, OK,00,00\r"); return; }
+        if (!iec_drive_code) iec_drive_code = 1;
+    }
+    /* commands that load or set up the drive's own memory (fast loaders hide
+       code in the BAM, which "I" reads into the drive): the real drive runs them too */
+    int drive_state = len >= 1 && (c[0] == 'I' || c[0] == 'V' || (c[0] == 'U' && len >= 2 && (c[1] == '1' || c[1] == '2' || c[1] == 'A' || c[1] == 'B')) ||
+                                   (c[0] == 'B' && len >= 3 && c[1] == '-' && (c[2] == 'R' || c[2] == 'W' || c[2] == 'P' || c[2] == 'A' || c[2] == 'F')));
+    if (drive_state && drive_available()) drive_run_command(u, len);
     switch (c[0]) {
     case 'S': { const char *colon = strchr(c, ':'); char pat[24]; int w;
                 parse_name(colon ? colon + 1 : c + 1, pat, 17, &w); scratch(pat); break; }
@@ -427,11 +453,11 @@ static void ch_close(int n) {
     if (chn[n].slot >= 0) slot_owner[chn[n].slot] = -1;
     chn[n].open = 0; chn[n].slot = -1;
 }
-static void ch_open(int n, const char *raw) {
+static void ch_open(int n, const char *raw, int rawlen) {
 #ifdef DBG_IEC
     fprintf(stderr, "OPEN channel %d: \"%s\"\n", n, raw);
 #endif
-    if (n == 15) { dos_command(raw); return; }
+    if (n == 15) { dos_command(raw, rawlen); return; }
     ch_close(n);
     int slot = -1;
     for (int i = 0; i < DATA_SLOTS; i++) if (slot_owner[i] < 0) { slot = i; break; }
@@ -456,6 +482,7 @@ static void kernal_return(void) {
     uint16_t lo = PULL(); pc = (uint16_t)((lo | (PULL() << 8)) + 1);
 }
 static int iec_trap(void) {
+    if (drive_active) return 0;
     int which = -1;
     for (int i = 0; i < 8; i++) if (iec_addr[i] && pc == iec_addr[i]) { which = i; break; }
     if (which < 0) return 0;
@@ -483,8 +510,8 @@ static int iec_trap(void) {
         break;
     case I_UNLSN:
         if (listener == 8 && drive_present()) {
-            if (naming) { namebuf[namelen] = 0; ch_open(lch, namebuf); naming = 0; }
-            else if (lch == 15 && cmdlen) { cmdbuf[cmdlen] = 0; dos_command(cmdbuf); }
+            if (naming) { namebuf[namelen] = 0; ch_open(lch, namebuf, namelen); naming = 0; }
+            else if (lch == 15 && cmdlen) { cmdbuf[cmdlen] = 0; dos_command(cmdbuf, cmdlen); }
             cmdlen = 0;
         }
         listener = 0;
@@ -494,9 +521,8 @@ static int iec_trap(void) {
     case I_ACPTR:
         if (talker != 8 || !drive_present()) { ram[0x90] |= 0x02; rA = 0; break; }
         if (tch == 15) {
-            size_t sl = strlen(status);
             rA = (uint8_t)status[status_pos++];
-            if (status_pos >= sl) { ram[0x90] |= 0x40; set_status("00, OK,00,00\r"); }
+            if (status_pos >= status_len) { ram[0x90] |= 0x40; set_status("00, OK,00,00\r"); }
         } else if (chn[tch].open && !chn[tch].write && chn[tch].pos < chn[tch].len) {
             rA = slot_buf[chn[tch].slot][chn[tch].pos++];
             if (chn[tch].pos >= chn[tch].len) ram[0x90] |= 0x40;   /* last byte: end of file */

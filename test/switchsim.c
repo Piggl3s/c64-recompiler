@@ -18,7 +18,8 @@ int main(int c, char **v) {
     static GameCfg g; strcpy(g.title, v[3]); const char *buttons = v[4]; g.joyport = 2;
     size_t n;
     if (!strcmp(v[5], "open")) { g.rom[0] = (uint8_t *)rom_open_kernal; g.rom[1] = (uint8_t *)rom_open_basic; g.rom[2] = (uint8_t *)rom_open_char; }
-    else { char p[512]; snprintf(p, sizeof p, "%s/kernal", v[5]); g.rom[0] = load(p, &n); snprintf(p, sizeof p, "%s/basic", v[5]); g.rom[1] = load(p, &n); snprintf(p, sizeof p, "%s/chargen", v[5]); g.rom[2] = load(p, &n); }
+    else { char p[512]; snprintf(p, sizeof p, "%s/kernal", v[5]); g.rom[0] = load(p, &n); snprintf(p, sizeof p, "%s/basic", v[5]); g.rom[1] = load(p, &n); snprintf(p, sizeof p, "%s/chargen", v[5]); g.rom[2] = load(p, &n);
+           snprintf(p, sizeof p, "%s/dos1541", v[5]); FILE *df = fopen(p, "rb"); if (df) { fclose(df); g.drive_rom = load(p, &n); } }
     for (int i = 6; i < c; i++) { g.img[g.nimg] = load(v[i], &g.img_len[g.nimg]); g.media = detect_media(g.img[g.nimg], g.img_len[g.nimg]); g.nimg++; }
     detect_command(g.media, g.img[0], g.img_len[0], g.cmd, sizeof g.cmd);
     printf("command: %s", g.cmd);

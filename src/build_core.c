@@ -124,6 +124,7 @@ int write_game_data_c(const GameCfg *g, const char *buttons, const char *path) {
     c_bytes(f, "rom_k", g->rom[0], 8192);
     c_bytes(f, "rom_b", g->rom[1], 8192);
     c_bytes(f, "rom_c", g->rom[2], 4096);
+    if (g->drive_rom) c_bytes(f, "rom_d", g->drive_rom, 16384);
     c_string(f, "title_", g->title);
     c_string(f, "cmd_", g->cmd);
     c_string(f, "buttons_", buttons);
@@ -132,6 +133,7 @@ int write_game_data_c(const GameCfg *g, const char *buttons, const char *path) {
     fprintf(f, "    for (i = 0; title_[i] && i < (int)sizeof g->title - 1; i++) g->title[i] = title_[i];\n    g->title[i] = 0;\n");
     fprintf(f, "    for (i = 0; cmd_[i] && i < (int)sizeof g->cmd - 1; i++) g->cmd[i] = cmd_[i];\n    g->cmd[i] = 0;\n");
     fprintf(f, "    g->rom[0] = (uint8_t *)rom_k; g->rom[1] = (uint8_t *)rom_b; g->rom[2] = (uint8_t *)rom_c;\n");
+    fprintf(f, g->drive_rom ? "    g->drive_rom = (uint8_t *)rom_d;\n" : "    g->drive_rom = 0;\n");
     fprintf(f, "    g->nimg = %d;\n", g->nimg);
     for (int i = 0; i < g->nimg; i++) fprintf(f, "    g->img[%d] = (uint8_t *)img%d; g->img_len[%d] = sizeof img%d;\n", i, i, i, i);
     fprintf(f, "}\n");

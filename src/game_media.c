@@ -7,6 +7,7 @@
 #include <stdlib.h>
 
 void game_insert_media(const GameCfg *g) {
+    drive_set_rom(g->drive_rom);
     d64_eject_all();
     if (g->media == MEDIA_PRG && g->nimg) prg_set(g->img[0], g->img_len[0], "GAME");
     else if (g->media == MEDIA_T64 && g->nimg) t64_set(g->img[0], g->img_len[0]);
@@ -26,7 +27,7 @@ static int rstr(const uint8_t *p, uint32_t plen, uint32_t *o, char *out, size_t 
     return 1;
 }
 uint8_t *payload_build(const GameCfg *g, uint32_t *out_len) {
-    uint32_t n = 64 + (uint32_t)(strlen(g->title) + strlen(g->cmd) + strlen(g->buttons) + strlen(g->rom_name)) + 8192 + 8192 + 4096;
+    uint32_t n = 64 + (uint32_t)(strlen(g->title) + strlen(g->cmd) + strlen(g->buttons) + strlen(g->rom_name)) + 8192 + 8192 + 4096 + 4 + (g->drive_rom ? 16384 : 0);
     for (int i = 0; i < g->nimg; i++) n += 4 + (uint32_t)g->img_len[i];
     uint8_t *p = (uint8_t *)malloc(n + 12);
     uint32_t o = 0;
@@ -34,6 +35,8 @@ uint8_t *payload_build(const GameCfg *g, uint32_t *out_len) {
     w32(p + o, (uint32_t)g->joyport); o += 4;
     wstr(p, &o, g->title); wstr(p, &o, g->cmd); wstr(p, &o, g->buttons); wstr(p, &o, g->rom_name);
     for (int i = 0; i < 3; i++) { memcpy(p + o, g->rom[i], rom_sizes[i]); o += rom_sizes[i]; }
+    w32(p + o, g->drive_rom ? 16384u : 0u); o += 4;
+    if (g->drive_rom) { memcpy(p + o, g->drive_rom, 16384); o += 16384; }
     w32(p + o, (uint32_t)g->nimg); o += 4;
     for (int i = 0; i < g->nimg; i++) {
         w32(p + o, (uint32_t)g->img_len[i]); o += 4;
@@ -54,6 +57,11 @@ int payload_parse(const uint8_t *p, uint32_t plen, GameCfg *g) {
         if (o + rom_sizes[i] > plen) return 0;
         g->rom[i] = (uint8_t *)p + o; o += rom_sizes[i];
     }
+    if (o + 4 > plen) return 0;
+    uint32_t dl = rd32_(p + o); o += 4;
+    if (dl != 0 && dl != 16384) return 0;
+    if (o + dl > plen) return 0;
+    g->drive_rom = dl ? (uint8_t *)p + o : 0; o += dl;
     if (o + 4 > plen) return 0;
     uint32_t n = rd32_(p + o); o += 4;
     if (n < 1 || n > MAX_MEDIA) return 0;

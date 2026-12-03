@@ -163,6 +163,7 @@ int c64_run_frame(int16_t *audio, int max_samples) {
         cpu_step();
     }
     type_frame();
+    if (drive_active) drive_sync(cyc);
     sid_clock_to(cyc);
     return audio ? sid_take_samples(audio, max_samples) : 0;
 }
@@ -180,6 +181,7 @@ void c64_reset(void) {
     vic_reset(); sid_reset();
     trap_load_addr = trap_save_addr = 0; loads_done = 0;
     iec_arm();
+    drive_reset();
     type_len = type_pos = 0;
     nmi_prev = nmi_line = restore_pending = 0;
     frame_start = cyc; next_line_cyc = cyc;

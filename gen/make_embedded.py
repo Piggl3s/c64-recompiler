@@ -18,7 +18,7 @@ for n, f in roms:
     txt.append(carray(n, open(os.path.join(root, 'roms', f), 'rb').read()).replace('const unsigned char', 'const uint8_t'))
 open(os.path.join(S, 'roms.c'), 'w').write('\n'.join(txt) + '\n')
 
-core = ['c64.c', 'c64.h', 'vic.c', 'cia.c', 'sid.c', 'd64.c', 'm6502.h', 'm6502_core.c', 'm6502_interp.c', 'm6502_tables.h',
+core = ['c64.c', 'c64.h', 'vic.c', 'cia.c', 'sid.c', 'd64.c', 'drive1541.c', 'd6502.h', 'd6502_interp.c', 'm6502_alu.h', 'm6502.h', 'm6502_core.c', 'm6502_interp.c', 'm6502_tables.h',
         'blocks_rt.c', 'blocks_rt.h', 'game_media.c', 'runner.h', 'osd_font.c', 'roms.c', 'padmap.c', 'padmap.h', 'screen.c', 'screen.h']
 files = core + ['win_runner.c', 'win_main.c', 'win32api.h', 'minicrt.c']
 files += ['inc/' + f for f in sorted(os.listdir(os.path.join(S, 'inc')))]

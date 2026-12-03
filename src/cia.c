@@ -2,6 +2,9 @@
    bus (nothing attached; disks are loaded through the KERNAL), NMI.
    Timers are brought up to date lazily (on access and at scheduled
    underflows) rather than every cycle. */
+#ifdef DBG_XFER
+#include <stdio.h>
+#endif
 #include "c64.h"
 
 Cia cia1, cia2;
@@ -103,7 +106,13 @@ uint8_t cia_read(Cia *c, int which, uint8_t r) {
             v &= (uint8_t)~kbd_cols((uint8_t)(c->prb | ~c->ddrb));
             v &= (uint8_t)~(joy[1] & 0x1F);
         } else {
-            v = (uint8_t)((v & 0x3F) | 0xC0);              /* serial CLK/DATA in: no device pulling them */
+            if (drive_active) { drive_sync_read(cyc); v = (uint8_t)((v & 0x3F) | iec_c64_in());
+#ifdef DBG_XFER
+                { extern FILE *xfer_log; extern int64_t drive_time_of(int64_t); extern uint16_t pc;
+                  if (xfer_log && pc >= 0x05AF && pc <= 0x05C0) fprintf(xfer_log, "R %lld %d%d\n", (long long)drive_time_of(cyc), (v >> 6) & 1, (v >> 7) & 1); }
+#endif
+            }
+            else v = (uint8_t)((v & 0x3F) | 0xC0);         /* serial CLK/DATA in: no device pulling them */
         }
         return v; }
     case 1: {
@@ -134,9 +143,13 @@ uint8_t cia_read(Cia *c, int which, uint8_t r) {
 void cia_write(Cia *c, int which, uint8_t r, uint8_t v) {
     cia_update(c, cyc);
     switch (r) {
-    case 0: c->pra = v; if (which == 2) vic_set_bank((uint8_t)~(c->pra | ~c->ddra) & 3); break;
+    case 0: c->pra = v;
+            if (which == 2) { vic_set_bank((uint8_t)~(c->pra | ~c->ddra) & 3); if (drive_active) drive_sync(cyc); iec_c64_out((uint8_t)(c->pra | ~c->ddra)); }
+            break;
     case 1: c->prb = v; break;
-    case 2: c->ddra = v; if (which == 2) vic_set_bank((uint8_t)~(c->pra | ~c->ddra) & 3); break;
+    case 2: c->ddra = v;
+            if (which == 2) { vic_set_bank((uint8_t)~(c->pra | ~c->ddra) & 3); if (drive_active) drive_sync(cyc); iec_c64_out((uint8_t)(c->pra | ~c->ddra)); }
+            break;
     case 3: c->ddrb = v; break;
     case 4: c->ta_latch = (uint16_t)((c->ta_latch & 0xFF00) | v); break;
     case 5: c->ta_latch = (uint16_t)((c->ta_latch & 0x00FF) | (v << 8));

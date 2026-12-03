@@ -223,8 +223,9 @@ int sdl_frame(void) {
     if (quit_flag) return 0;
     pad_tick();
     if (!paused) {
-        /* disks load at once; only typing the start command is sped up */
-        int extra = (c64_typing() ? 8 : 0) + (turbo_hold ? 6 : 0);
+        /* disks load at once; typing the start command is sped up, and so are
+           a game's own fast loaders (while the 1541's motor runs) */
+        int extra = (c64_typing() ? 8 : 0) + (turbo_hold ? 6 : 0) + (drive_busy() ? 4 : 0);
         for (int i = 0; i < extra; i++) c64_run_frame(0, 0);
         int n = c64_run_frame(au, 2048);
         if (iec_drive_code == 1) { iec_drive_code = 2; osd("NEEDS A 1541 DRIVE"); osd_timer = 500; }
