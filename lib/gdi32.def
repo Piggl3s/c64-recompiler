@@ -1,0 +1,8 @@
+LIBRARY gdi32.dll
+EXPORTS
+StretchDIBits
+PatBlt
+GetStockObject
+CreateFontA
+SelectObject
+GetTextExtentPoint32A

@@ -1,0 +1,39 @@
+MEGA65 Open ROMs
+================
+
+roms/kernal_generic.rom     KERNAL replacement
+roms/basic_generic.rom      BASIC replacement
+roms/chargen_openroms.rom   character set
+
+These are free replacements for the Commodore 64 ROMs, written from scratch
+by the MEGA65 project: https://github.com/MEGA65/open-roms
+
+Source: taken unmodified from the bin/ folder of that repository at commit
+ad178dbe4d48cd6a317737a8e0e7e662f7e33d32 (16 May 2026).
+
+  file                   size   CRC32     MD5
+  kernal_generic.rom     8192   bfbf388e  a0b97c34758e9f4af03cb4476166b1d8
+  basic_generic.rom      8192   e2c7a8b3  6f0dec43fad06b22d2dbdbc6f2146627
+  chargen_openroms.rom   4096   dcf078e5  7d7ad88e87a36ea33c18c8bd74153397
+
+    Copyright Paul Gardner-Stephen, 2019.
+    Copyright Roman Standzikowski (FeralChild64), 2019-2021.
+
+They are licensed under the GNU Lesser General Public License, version 3 or
+later (roms/LGPL-3.0.txt, which builds on roms/GPL-3.0.txt), with some BASIC
+parts under the MIT licence (Microsoft Corporation); the full notice is in
+roms/OPEN-ROMS-LICENSE.txt. They are not covered by this project's MIT licence.
+
+They are built into C64Recompiler.exe and into games built with the Open ROMs
+setting. You can swap in a different build of the Open ROMs by replacing the
+files in roms/ and running build_tool.sh, or by choosing "Original ROMs..." in
+the tool and pointing it at your own ROM files.
+
+Original Commodore ROMs
+=======================
+
+The original Commodore 64 KERNAL, BASIC and character ROMs are still under
+copyright and are NOT included in this repository or in C64Recompiler.exe.
+The tool can use copies you already have (for example from a VICE install).
+Games built with them carry those ROMs inside, so they are for your own use
+only: don't share them.
